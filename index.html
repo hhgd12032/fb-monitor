@@ -5073,12 +5073,14 @@ function computeMonthGroups({ pages, posts, fanRecords, groupRecords, month }) {
       return {
         page, pp, n: pp.length, total, avg: pp.length ? total / pp.length : 0,
         fanFirst: first?.count, fanLast: last?.count, diff: fe.length > 1 ? last.count - first.count : null,
+        rate: fe.length > 1 && first.count > 0 ? (last.count - first.count) / first.count : null,
         starN: stars.length, starTotal: stars.reduce((s, p) => s + engagement(p), 0),
         topPost: [...pp].sort((a, b) => engagement(b) - engagement(a))[0] || null,
       };
     });
     const gp = dealers.flatMap((d) => d.pp);
-    const growthKing = [...dealers].filter((d) => d.diff != null).sort((a, b) => b.diff - a.diff)[0] || null;
+    // 粉絲成長王：依成長率（月底 ÷ 月初 − 1）排序，同率時看成長人數
+    const growthKing = [...dealers].filter((d) => d.rate != null).sort((a, b) => b.rate - a.rate || b.diff - a.diff)[0] || null;
     let pool = dealers.filter((d) => d.n >= MONTH_MIN_POSTS), relaxed = false;
     if (!pool.length) { pool = dealers.filter((d) => d.n > 0); relaxed = true; }
     const engKing = [...pool].sort((a, b) => b.avg - a.avg)[0] || null;
@@ -5130,9 +5132,9 @@ function GroupChampCard({ G }) {
         </div>
         <DownloadImgButton targetRef={ref} name={`${G.g}組冠軍`} />
       </div>
-      <ChampRow icon="users" label="粉絲成長王" page={G.growthKing?.page} name={G.growthKing?.page.name}
-        value={G.growthKing ? `${G.growthKing.diff >= 0 ? "+" : ""}${G.growthKing.diff.toLocaleString()} 人` : ""}
-        sub={G.growthKing ? `${G.growthKing.fanFirst.toLocaleString()} → ${G.growthKing.fanLast.toLocaleString()} 人` : ""} />
+      <ChampRow icon="users" label="粉絲成長王（成長率）" page={G.growthKing?.page} name={G.growthKing?.page.name}
+        value={G.growthKing ? `${G.growthKing.rate >= 0 ? "+" : ""}${(G.growthKing.rate * 100).toFixed(1)}%` : ""}
+        sub={G.growthKing ? `${G.growthKing.fanFirst.toLocaleString()} → ${G.growthKing.fanLast.toLocaleString()} 人（${G.growthKing.diff >= 0 ? "+" : ""}${G.growthKing.diff.toLocaleString()} 人）` : ""} />
       <ChampRow icon="heart" label={`貼文互動王（篇均互動數${G.engRelaxed ? "，本組無人達 3 篇" : `，至少 ${MONTH_MIN_POSTS} 篇`}）`} page={G.engKing?.page} name={G.engKing?.page.name}
         value={G.engKing ? `${fmtNum(G.engKing.avg, 1)} / 篇` : ""}
         sub={G.engKing ? `${G.engKing.n} 篇・總互動 ${G.engKing.total.toLocaleString()}${G.engKing.topPost ? `・最高單篇 ${engagement(G.engKing.topPost).toLocaleString()}` : ""}` : ""} />
