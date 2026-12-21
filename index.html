@@ -5941,6 +5941,74 @@ function MultiTrend({ months, series, fmt, height = 190, max }) {
   );
 }
 
+function DealerMixColumns({ months, rows, parts, bounds, boundLabels, height = 210 }) {
+  // parts 由下往上堆疊；bounds＝要畫同組虛線的分界（1＝第一段頂端，2＝前兩段頂端）
+  const W = 560, H = height, padT = 10, padB = 40, padL = 8, padR = 8;
+  const n = months.length, slot = (W - padL - padR) / Math.max(n, 1), bw = Math.min(56, slot * 0.56);
+  const cx = (i) => padL + slot * (i + 0.5);
+  const y = (pct) => padT + (1 - pct / 100) * (H - padT - padB);
+  const cum = (r, k, src) => parts.slice(0, k).reduce((s2, p) => s2 + (src === "g" ? (r.groupAvg[p.gKey] ?? NaN) : (r.n ? pctOf(r[p.key], r.n) : NaN)), 0);
+  // 每根柱子上一段粗虛線（同組數值），柱子之間用淡色細線連起來看走勢
+  const ticksFor = (k) => rows.map((r, i) => { const v = cum(r, k, "g"); return isNaN(v) ? "" : `M${(cx(i) - bw / 2 - 6).toFixed(1)},${y(v).toFixed(1)} L${(cx(i) + bw / 2 + 6).toFixed(1)},${y(v).toFixed(1)} `; }).join("");
+  const linkFor = (k) => {
+    let d = "", prev = null;
+    rows.forEach((r, i) => {
+      const v = cum(r, k, "g");
+      if (isNaN(v)) { prev = null; return; }
+      if (prev) d += `M${(cx(prev.i) + bw / 2 + 6).toFixed(1)},${y(prev.v).toFixed(1)} L${(cx(i) - bw / 2 - 6).toFixed(1)},${y(v).toFixed(1)} `;
+      prev = { i, v };
+    });
+    return d;
+  };
+  return (
+    <div>
+      <div style={{ display: "flex", gap: 12, flexWrap: "wrap", fontSize: 11.5, color: "#5C5847", marginBottom: 6 }}>
+        {[...parts].reverse().map((p) => (
+          <span key={p.key} style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+            <span style={{ width: 10, height: 10, borderRadius: 2, background: p.color }} />{p.label}
+          </span>
+        ))}
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 5, color: "#7A7568" }}>
+          <svg width="24" height="8"><line x1="0" x2="24" y1="4" y2="4" stroke="#33312C" strokeWidth="2" strokeDasharray="4 3" /></svg>{boundLabels}
+        </span>
+      </div>
+      <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", height: "auto", display: "block" }}>
+        {rows.map((r, i) => {
+          let acc = 0;
+          const tipG = parts.map((p) => `${p.label} ${r.groupAvg[p.gKey] == null ? "—" : fmtPct(r.groupAvg[p.gKey])}`).join("、");
+          return (
+            <g key={r.month}>
+              {!r.n && <rect x={cx(i) - bw / 2} y={y(100)} width={bw} height={y(0) - y(100)} rx="4" fill="#F0EDE6" />}
+              {r.n > 0 && parts.map((p) => {
+                const pct = pctOf(r[p.key], r.n);
+                if (pct <= 0) return null;
+                const y1 = y(acc + pct), y0 = y(acc); acc += pct;
+                return (
+                  <g key={p.key}>
+                    <rect x={cx(i) - bw / 2} y={y1} width={bw} height={Math.max(y0 - y1 - 1, 1)} fill={p.color}>
+                      <title>{`${monthLabel(r.month)}｜${p.label} ${r[p.key]} 篇（${pct.toFixed(1)}%）\n同組：${tipG}`}</title>
+                    </rect>
+                    {pct >= 12 && <text x={cx(i)} y={(y0 + y1) / 2 + 4} textAnchor="middle" fontSize="11.5" fontWeight="600" fill="#fff" fontFamily="'Space Grotesk', sans-serif">{fmtPct(pct)}</text>}
+                  </g>
+                );
+              })}
+              <text x={cx(i)} y={H - 22} textAnchor="middle" fontSize="11.5" fill="#5C5847">{Number(r.month.slice(5))}月</text>
+              <text x={cx(i)} y={H - 7} textAnchor="middle" fontSize="10.5" fill="#A6A096" fontFamily="'Space Grotesk', sans-serif">{r.n} 篇</text>
+            </g>
+          );
+        })}
+        {bounds.map((k) => (
+          <g key={k}>
+            <path d={linkFor(k)} fill="none" stroke="#33312C" strokeOpacity="0.25" strokeWidth="1.2" />
+            <path d={ticksFor(k)} fill="none" stroke="#FFFFFF" strokeWidth="4" strokeOpacity="0.85" />
+            <path d={ticksFor(k)} fill="none" stroke="#33312C" strokeWidth="2" strokeDasharray="4 3" />
+          </g>
+        ))}
+      </svg>
+    </div>
+  );
+}
+
 function DealerView({ pages, posts, fanRecords, groupRecords, events }) {
   const allMonths = useMemo(() => {
     const set = new Set(posts.map((p) => p.month));
@@ -6083,17 +6151,12 @@ function DealerView({ pages, posts, fanRecords, groupRecords, events }) {
               <MiniTrend months={months} values={rows.map((r) => (r.fanRate == null ? null : r.fanRate * 100))} avgs={rows.map((r) => (r.groupAvg.fanRate == null ? null : r.groupAvg.fanRate * 100))} fmt={(v) => `${v.toFixed(1)}%`} color={GROUP_COLORS[curG] || "#008C7A"} emptyText="尚無粉絲紀錄" />
             </ExportCard>
             <ExportCard name="每月影音vs靜態" title="影音 vs 靜態貼文（影音＝影片＋Reels＋直播）">
-              <MultiTrend months={months} max={100} fmt={(v) => `${Math.round(v)}%`} series={[
-                { label: "影音", color: MIX_COLORS.av, values: rows.map((r) => (r.n ? pctOf(r.av, r.n) : null)), avgs: rows.map((r) => r.groupAvg.avPct) },
-                { label: "靜態（圖片）", color: MIX_COLORS.still, values: rows.map((r) => (r.n ? pctOf(r.still, r.n) : null)), avgs: rows.map((r) => r.groupAvg.stillPct) },
-              ]} />
+              <DealerMixColumns months={months} rows={rows} bounds={[1]} boundLabels="同組平均的影音比例"
+                parts={[{ key: "av", label: "影音", color: MIX_COLORS.av, gKey: "avPct" }, { key: "still", label: "靜態（圖片）", color: MIX_COLORS.still, gKey: "stillPct" }, { key: "other", label: "其他", color: MIX_COLORS.other, gKey: null }]} />
             </ExportCard>
             <ExportCard name="每月自製轉發AI" title="自製・轉發・AI 比例">
-              <MultiTrend months={months} max={100} fmt={(v) => `${Math.round(v)}%`} series={[
-                { label: "自製", color: MIX_COLORS.own, values: rows.map((r) => (r.n ? pctOf(r.own, r.n) : null)), avgs: rows.map((r) => r.groupAvg.ownPct) },
-                { label: "轉發", color: MIX_COLORS.repost, values: rows.map((r) => (r.n ? pctOf(r.repost, r.n) : null)), avgs: rows.map((r) => r.groupAvg.repostPct) },
-                { label: "AI", color: MIX_COLORS.ai, values: rows.map((r) => (r.n ? pctOf(r.ai, r.n) : null)), avgs: rows.map((r) => r.groupAvg.aiPct) },
-              ]} />
+              <DealerMixColumns months={months} rows={rows} bounds={[1, 2]} boundLabels="同組平均（下方虛線以下＝自製、上方虛線以上＝AI）"
+                parts={[{ key: "own", label: "自製", color: MIX_COLORS.own, gKey: "ownPct" }, { key: "repost", label: "轉發", color: MIX_COLORS.repost, gKey: "repostPct" }, { key: "ai", label: "AI", color: MIX_COLORS.ai, gKey: "aiPct" }]} />
             </ExportCard>
           </div>
 
@@ -6218,7 +6281,7 @@ function ProgressView({ pages, posts, fanRecords, groupRecords }) {
   const [rS, setRS] = useState(allMonths[idx0] || "");
   const [rE, setRE] = useState(allMonths[allMonths.length - 1] || "");
   const [edgeN, setEdgeN] = useState(2);
-  const [method, setMethod] = useState("edge"); // edge 期初 vs 期末 | trend 整段趨勢
+  const [method, setMethod] = useState("trend"); // edge 期初 vs 期末 | trend 整段趨勢
   const [scope, setScope] = useState(""); // "" 全體 | A | B | C
   const [minPer, setMinPer] = useState(4);
   const [w, setW] = useState({ avg: 40, n: 30, fan: 20, own: 10 });
@@ -6227,8 +6290,9 @@ function ProgressView({ pages, posts, fanRecords, groupRecords }) {
 
   const rangeMonths = allMonths.filter((m) => m >= rS && m <= rE);
   const maxEdge = Math.max(1, Math.floor(rangeMonths.length / 2));
-  const N = Math.min(edgeN, maxEdge);
   const single = mode === "single";
+  // 整段趨勢：分數用每個月的數字算，表格只列首月→末月方便對照，不需要「各取幾個月」
+  const N = single && method === "trend" ? 1 : Math.min(edgeN, maxEdge);
   const baseMonths = single ? rangeMonths.slice(0, N) : allMonths.filter((m) => m >= bS && m <= bE);
   const evalMonths = single ? rangeMonths.slice(-N) : allMonths.filter((m) => m >= eS && m <= eE);
   const useTrend = single && method === "trend";
@@ -6319,7 +6383,7 @@ function ProgressView({ pages, posts, fanRecords, groupRecords }) {
   const exportExcel = () => {
     try {
       const wb = XLSX.utils.book_new();
-      const L1 = single ? "期初" : "基準期", L2 = single ? "期末" : "評比期";
+      const L1 = useTrend ? "首月" : single ? "期初" : "基準期", L2 = useTrend ? "末月" : single ? "期末" : "評比期";
       const toRow = (r, i) => {
         const o = { 名次: r.reason ? "未列入" : i + 1, 經銷商: r.page.name, 組別: r.g, 綜合進步分數: r.reason ? "" : Number(r.score.toFixed(1)) };
         o[`${L1}月均篇數`] = Number(r.B.perMonth.toFixed(1)); o[`${L2}月均篇數`] = Number(r.E.perMonth.toFixed(1));
@@ -6389,11 +6453,13 @@ function ProgressView({ pages, posts, fanRecords, groupRecords }) {
                   <button style={{ ...styles.chipBtn, ...(method === "trend" ? styles.chipBtnActive : {}) }} onClick={() => setMethod("trend")}>整段趨勢</button>
                 </div>
               </Field>
-              <Field label="期初／期末各取">
-                <select style={sel} value={N} onChange={(e) => setEdgeN(Number(e.target.value))}>
-                  {Array.from({ length: maxEdge }, (_, i) => i + 1).map((k) => <option key={k} value={k}>{k} 個月</option>)}
-                </select>
-              </Field>
+              {method === "edge" && (
+                <Field label="期初／期末各取">
+                  <select style={sel} value={N} onChange={(e) => setEdgeN(Number(e.target.value))}>
+                    {Array.from({ length: maxEdge }, (_, i) => i + 1).map((k) => <option key={k} value={k}>{k} 個月</option>)}
+                  </select>
+                </Field>
+              )}
             </>
           ) : (
             <>
@@ -6416,7 +6482,7 @@ function ProgressView({ pages, posts, fanRecords, groupRecords }) {
           <div style={{ marginTop: 10, fontSize: 12.5, color: "#7A7568", lineHeight: 1.7 }}>
             {method === "edge"
               ? `期初 vs 期末：拿期間最前面 ${N} 個月（${span(baseMonths)}）和最後面 ${N} 個月（${span(evalMonths)}）比較，簡單好解釋。`
-              : `整段趨勢：用 ${span(rangeMonths)} 每個月的數字畫出趨勢線，看平均每月進步多少；越是穩定往上的店分數越高，不會因為某一個月特別好或特別差而被拉動。表格仍列出期初→期末的數字方便對照。`}
+              : `整段趨勢：用 ${span(rangeMonths)} 每個月的數字畫出趨勢線，看平均每月進步多少；越是穩定往上的店分數越高，不會因為某一個月特別好或特別差而被拉動。表格的「→」只列首月和末月的數字方便對照，分數看的是下方綠／紅字的「每月變化」。`}
             {tooShort && <span style={{ color: "#C08081" }}>　期間至少要 2 個月。</span>}
           </div>
         )}
@@ -6451,7 +6517,7 @@ function ProgressView({ pages, posts, fanRecords, groupRecords }) {
         <>
           {/* 前三名 */}
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-            <SectionTitle icon="crown" title={`進步前三名（${scope ? scope + " 組" : "全體"}｜${span(baseMonths)} → ${span(evalMonths)}）`} />
+            <SectionTitle icon="crown" title={`進步前三名（${scope ? scope + " 組" : "全體"}｜${useTrend ? `${span(rangeMonths)} 整段趨勢` : `${span(baseMonths)} → ${span(evalMonths)}`}）`} />
             <DownloadImgButton targetRef={podiumRef} name="進步前三名" />
           </div>
           <div ref={podiumRef} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(300px, 100%), 1fr))", gap: 14 }}>
@@ -6480,7 +6546,7 @@ function ProgressView({ pages, posts, fanRecords, groupRecords }) {
                   <tr>
                     <th style={{ ...styles.th, width: 46 }}>名次</th>
                     <th style={styles.th}>經銷商</th>
-                    <th style={{ ...styles.th, width: 150 }}>綜合分數<br /><span style={{ fontWeight: 400, fontSize: 11 }}>各欄：{single ? `期初 ${span(baseMonths)} → 期末 ${span(evalMonths)}` : `基準期 → 評比期`}</span></th>
+                    <th style={{ ...styles.th, width: 150 }}>綜合分數<br /><span style={{ fontWeight: 400, fontSize: 11 }}>各欄：{useTrend ? `首月 ${span(baseMonths)} → 末月 ${span(evalMonths)}・下方為每月趨勢` : single ? `期初 ${span(baseMonths)} → 期末 ${span(evalMonths)}` : `基準期 → 評比期`}</span></th>
                     <th style={th}>篇均互動</th>
                     <th style={th}>月均發文</th>
                     <th style={th}>粉絲月成長率</th>
