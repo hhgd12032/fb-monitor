@@ -5859,7 +5859,7 @@ function dealerMonthStats({ pages, posts, fanRecords, groupRecords, pageId, mont
   return {
     month, g, ...me,
     groupAvg: { n: avgOf("n"), avg: avgOf("avg"), fanRate: avgOf("fanRate"), fanDiff: avgOf("fanDiff"),
-      stillPct: gPct("still"), avPct: gPct("av"), ownPct: gPct("own"), repostPct: gPct("repost"), aiPct: gPct("ai") },
+      stillPct: gPct("still"), avPct: gPct("av"), otherPct: gPct("other"), ownPct: gPct("own"), repostPct: gPct("repost"), aiPct: gPct("ai") },
     rankAvg: rankBy("avg"), rankN: rankBy("n"), rankFan: rankBy("fanRate"),
   };
 }
@@ -6009,6 +6009,78 @@ function DealerMixColumns({ months, rows, parts, bounds, boundLabels, height = 2
   );
 }
 
+function DealerMixCompare({ rows, parts, focus, variant = "pair", height = 220 }) {
+  // parts 由下往上堆疊；focus＝要在下方文字比較的項目 key 陣列
+  const W = 560, H = height, padT = 8, padL = 8, padR = 8;
+  const padB = variant === "label" ? 30 + focus.length * 15 : 44;
+  const n = rows.length, slot = (W - padL - padR) / Math.max(n, 1);
+  const pair = variant === "pair";
+  const bw = Math.min(pair ? 34 : 54, slot * (pair ? 0.36 : 0.56)), gw = pair ? bw * 0.8 : 0, gap = pair ? 5 : 0;
+  const cx = (i) => padL + slot * (i + 0.5);
+  const y = (pct) => padT + (1 - pct / 100) * (H - padT - padB);
+  const stack = (vals, x, w, ghost, key) => {
+    let acc = 0;
+    return parts.map((p, k) => {
+      const v = vals[k];
+      if (!(v > 0)) return null;
+      const y1 = y(acc + v), y0 = y(acc); acc += v;
+      return (
+        <g key={key + p.key}>
+          <rect x={x} y={y1} width={w} height={Math.max(y0 - y1 - 1, 1)} fill={p.color} fillOpacity={ghost ? 0.38 : 1} />
+          {v >= (ghost ? 18 : 12) && w >= 22 && <text x={x + w / 2} y={(y0 + y1) / 2 + 4} textAnchor="middle" fontSize={ghost ? 10 : 11.5} fontWeight="600"
+            fill={ghost ? "#3A3A38" : "#fff"} fontFamily="'Space Grotesk', sans-serif">{fmtPct(v)}</text>}
+        </g>
+      );
+    });
+  };
+  return (
+    <div>
+      <div style={{ display: "flex", gap: 12, flexWrap: "wrap", fontSize: 11.5, color: "#5C5847", marginBottom: 6 }}>
+        {[...parts].reverse().map((p) => (
+          <span key={p.key} style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+            <span style={{ width: 10, height: 10, borderRadius: 2, background: p.color }} />{p.label}
+          </span>
+        ))}
+        {pair && <span style={{ color: "#A6A096" }}>｜每月左＝本店、右淡色＝同組平均</span>}
+      </div>
+      <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", height: "auto", display: "block" }}>
+        {rows.map((r, i) => {
+          const mine = parts.map((p) => (r.n ? pctOf(r[p.key], r.n) : 0));
+          const grp = parts.map((p) => r.groupAvg[p.gKey]);
+          const hasG = grp.some((v) => v != null);
+          const x0 = pair ? cx(i) - (bw + gap + gw) / 2 : cx(i) - bw / 2;
+          return (
+            <g key={r.month}>
+              <title>{`${monthLabel(r.month)}（${r.n} 篇）\n本店：${parts.map((p, k) => `${p.label} ${r.n ? fmtPct(mine[k]) : "—"}`).join("、")}\n同組：${parts.map((p, k) => `${p.label} ${grp[k] == null ? "—" : fmtPct(grp[k])}`).join("、")}`}</title>
+              {r.n ? stack(mine, x0, bw, false, "m") : <rect x={x0} y={y(100)} width={bw} height={y(0) - y(100)} rx="3" fill="#F0EDE6" />}
+              {pair && hasG && stack(grp.map((v) => v || 0), x0 + bw + gap, gw, true, "g")}
+              {pair && (
+                <>
+                  <text x={x0 + bw / 2} y={y(0) + 13} textAnchor="middle" fontSize="9.5" fill="#7A7568">本店</text>
+                  <text x={x0 + bw + gap + gw / 2} y={y(0) + 13} textAnchor="middle" fontSize="9.5" fill="#A6A096">同組</text>
+                </>
+              )}
+              <text x={cx(i)} y={y(0) + (pair ? 29 : 16)} textAnchor="middle" fontSize="11.5" fill="#5C5847">{Number(r.month.slice(5))}月<tspan fill="#A6A096" fontSize="10.5">・{r.n} 篇</tspan></text>
+              {variant === "label" && focus.map((fk, j) => {
+                const k = parts.findIndex((p) => p.key === fk);
+                const m = r.n ? mine[k] : null, g = grp[k];
+                const d = m != null && g != null ? m - g : null;
+                return (
+                  <text key={fk} x={cx(i)} y={y(0) + 32 + j * 15} textAnchor="middle" fontSize="10.5" fontFamily="'Space Grotesk', sans-serif" fill={parts[k].color}>
+                    {parts[k].label} {m == null ? "—" : fmtPct(m)}
+                    <tspan fill={d == null ? "#A6A096" : d >= 0 ? "#7B8F77" : "#C08081"}>{d == null ? "" : ` ${d >= 0 ? "▲" : "▼"}${Math.abs(Math.round(d))}`}</tspan>
+                  </text>
+                );
+              })}
+            </g>
+          );
+        })}
+      </svg>
+      {variant === "label" && <div style={{ fontSize: 11.5, color: "#A6A096", marginTop: 2 }}>▲▼＝比同組平均高／低幾個百分點</div>}
+    </div>
+  );
+}
+
 function DealerView({ pages, posts, fanRecords, groupRecords, events }) {
   const allMonths = useMemo(() => {
     const set = new Set(posts.map((p) => p.month));
@@ -6030,6 +6102,7 @@ function DealerView({ pages, posts, fanRecords, groupRecords, events }) {
   const months = allMonths.filter((m) => (!start || m >= start) && (!end || m <= end));
   const page = pages.find((p) => p.id === pageId);
   const ref = useRef(null);
+  const [cmpGroup, setCmpGroup] = useState(false); // 結構圖是否並排同組平均
 
   const rows = useMemo(() => months.map((m) => dealerMonthStats({ pages, posts, fanRecords, groupRecords, pageId, month: m })),
     [months.join(), pages, posts, fanRecords, groupRecords, pageId]);
@@ -6136,7 +6209,16 @@ function DealerView({ pages, posts, fanRecords, groupRecords, events }) {
           </div>
 
           {/* 逐月趨勢 */}
-          <SectionTitle icon="trend" title="逐月趨勢（實線＝這家店，虛線＝同組平均）" />
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            <SectionTitle icon="trend" title="逐月趨勢（實線＝這家店，虛線＝同組平均）" />
+            <button onClick={() => setCmpGroup((v) => !v)} title="影音 vs 靜態、自製・轉發・AI 兩張圖是否並排顯示同組平均"
+              style={{ ...styles.chipBtn, ...(cmpGroup ? styles.chipBtnActive : {}), display: "inline-flex", alignItems: "center", gap: 6 }}>
+              <span style={{ width: 28, height: 16, borderRadius: 8, background: cmpGroup ? "rgba(255,255,255,0.35)" : "#DDD6C6", position: "relative", display: "inline-block" }}>
+                <span style={{ position: "absolute", top: 2, left: cmpGroup ? 14 : 2, width: 12, height: 12, borderRadius: 6, background: "#fff", transition: "left 0.15s" }} />
+              </span>
+              結構圖顯示同組比較
+            </button>
+          </div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(380px, 100%), 1fr))", gap: 14 }}>
             <ExportCard name="每月發文篇數" title="每月發文篇數">
               <MiniTrend months={months} values={rows.map((r) => r.n)} avgs={rows.map((r) => r.groupAvg.n)} fmt={(v) => fmtNum(v, v % 1 ? 1 : 0)} color={GROUP_COLORS[curG] || "#008C7A"} />
@@ -6151,11 +6233,11 @@ function DealerView({ pages, posts, fanRecords, groupRecords, events }) {
               <MiniTrend months={months} values={rows.map((r) => (r.fanRate == null ? null : r.fanRate * 100))} avgs={rows.map((r) => (r.groupAvg.fanRate == null ? null : r.groupAvg.fanRate * 100))} fmt={(v) => `${v.toFixed(1)}%`} color={GROUP_COLORS[curG] || "#008C7A"} emptyText="尚無粉絲紀錄" />
             </ExportCard>
             <ExportCard name="每月影音vs靜態" title="影音 vs 靜態貼文（影音＝影片＋Reels＋直播）">
-              <DealerMixColumns months={months} rows={rows} bounds={[1]} boundLabels="同組平均的影音比例"
-                parts={[{ key: "av", label: "影音", color: MIX_COLORS.av, gKey: "avPct" }, { key: "still", label: "靜態（圖片）", color: MIX_COLORS.still, gKey: "stillPct" }, { key: "other", label: "其他", color: MIX_COLORS.other, gKey: null }]} />
+              <DealerMixCompare rows={rows} variant={cmpGroup ? "pair" : "single"} focus={["av"]}
+                parts={[{ key: "av", label: "影音", color: MIX_COLORS.av, gKey: "avPct" }, { key: "still", label: "靜態（圖片）", color: MIX_COLORS.still, gKey: "stillPct" }, { key: "other", label: "其他", color: MIX_COLORS.other, gKey: "otherPct" }]} />
             </ExportCard>
             <ExportCard name="每月自製轉發AI" title="自製・轉發・AI 比例">
-              <DealerMixColumns months={months} rows={rows} bounds={[1, 2]} boundLabels="同組平均（下方虛線以下＝自製、上方虛線以上＝AI）"
+              <DealerMixCompare rows={rows} variant={cmpGroup ? "pair" : "single"} focus={["own", "ai"]}
                 parts={[{ key: "own", label: "自製", color: MIX_COLORS.own, gKey: "ownPct" }, { key: "repost", label: "轉發", color: MIX_COLORS.repost, gKey: "repostPct" }, { key: "ai", label: "AI", color: MIX_COLORS.ai, gKey: "aiPct" }]} />
             </ExportCard>
           </div>
