@@ -2931,6 +2931,7 @@ function MonthReportView({ pages, posts, fanRecords, groupRecords, events, month
         增減人數: r.diff != null ? r.diff : "僅一筆",
         增減百分比: r.pct != null ? `${r.pct.toFixed(2)}%` : "",
         本月發文篇數: monthPosts.filter((p) => p.pageId === r.page.id).length || 0,
+        備註: fanAnomalies(fanRecords, r.page.id, [month]).map((a) => "⚠ " + fanAnomalyText(a) + "，數值異常偏高").join("；"),
       });
 
       // Helper: post row
@@ -3093,7 +3094,7 @@ function MonthReportView({ pages, posts, fanRecords, groupRecords, events, month
                 return (
                   <tr key={r.page.id} style={styles.tr}>
                     <td style={styles.td}>{i === 0 ? <Icon name="crown" size={15} /> : i + 1}</td>
-                    <td style={styles.td}><PageNameCell page={r.page} /></td>
+                    <td style={styles.td}><PageNameCell page={r.page} /><FanAlert compact list={fanAnomalies(fanRecords, r.page.id, [month])} /></td>
                     {activeGroup === "" && hasGroupData && (
                       <td style={{ ...styles.td, textAlign: "center" }}>
                         {r.group ? (
@@ -3559,6 +3560,7 @@ function QuarterReportView({ pages, posts, fanRecords, groupRecords, events, sho
         排名: i + 1, 粉絲團: r.page.name, 各月組別: groupStr(r), 計入月數: r.eligible.length,
         起始日期: r.first?.date || "", 起始粉絲: r.first?.count ?? "", 結束日期: r.last?.date || "", 結束粉絲: r.last?.count ?? "",
         增減人數: r.diff ?? "僅一筆", 成長率: r.pct != null ? `${r.pct.toFixed(2)}%` : "",
+        備註: fanAnomalies(fanRecords, r.page.id, qMonths).map((a) => "⚠ " + fanAnomalyText(a) + "，數值異常偏高").join("；"),
       }))), "粉絲成長王");
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(avgRows.map((r, i) => ({
         排名: i + 1, 粉絲團: r.page.name, 各月組別: groupStr(r), 篇數: r.n, 各月篇數: brk(r, "n"), 總互動: r.total, 各月總互動: brk(r, "total"),
@@ -3816,7 +3818,7 @@ function QuarterReportView({ pages, posts, fanRecords, groupRecords, events, sho
                   {(expanded.growth ? growthRows : growthRows.slice(0, TOP_N)).map((r, i) => (
                     <tr key={r.page.id} style={{ ...styles.tr, ...(i === 0 ? { background: "#FBF5EC" } : {}) }}>
                       <td style={styles.td}><RankCell i={i} /></td>
-                      <td style={styles.td}><PageNameCell page={r.page} /></td>
+                      <td style={styles.td}><PageNameCell page={r.page} /><FanAlert compact list={fanAnomalies(fanRecords, r.page.id, qMonths)} /></td>
                       {showGroupCol && <td style={styles.td}><MonthGroupBadges list={r.groupsByMonth} /></td>}
                       <td style={tdNum}>{r.first.count.toLocaleString()}<div style={{ fontSize: 10.5, color: "#A6A096" }}>{r.first.date}</div></td>
                       <td style={tdNum}>{r.last.count.toLocaleString()}<div style={{ fontSize: 10.5, color: "#A6A096" }}>{r.last.date}</div></td>
@@ -5159,7 +5161,8 @@ function GroupChampCard({ G }) {
       </div>
       <ChampRow icon="users" label="粉絲成長王（成長率）" page={G.growthKing?.page} name={G.growthKing?.page.name}
         value={G.growthKing ? `${G.growthKing.rate >= 0 ? "+" : ""}${(G.growthKing.rate * 100).toFixed(1)}%` : ""}
-        sub={G.growthKing ? `${G.growthKing.fanFirst.toLocaleString()} → ${G.growthKing.fanLast.toLocaleString()} 人（${G.growthKing.diff >= 0 ? "+" : ""}${G.growthKing.diff.toLocaleString()} 人）` : ""} />
+        sub={G.growthKing ? <>{`${G.growthKing.fanFirst.toLocaleString()} → ${G.growthKing.fanLast.toLocaleString()} 人（${G.growthKing.diff >= 0 ? "+" : ""}${G.growthKing.diff.toLocaleString()} 人）`}
+          {G.growthKing.rate > FAN_ANOMALY_RATE && <span style={{ display: "block", color: "#C0573A" }} title="數值已確認保留，但成長幅度異常偏高，解讀時請留意">⚠ 單月成長幅度異常偏高，請留意</span>}</> : ""} />
       <ChampRow icon="heart" label={`貼文互動王（篇均互動數${G.engRelaxed ? "，本組無人達 3 篇" : `，至少 ${MONTH_MIN_POSTS} 篇`}）`} page={G.engKing?.page} name={G.engKing?.page.name}
         value={G.engKing ? `${fmtNum(G.engKing.avg, 1)} / 篇` : ""}
         sub={G.engKing ? `${G.engKing.n} 篇・總互動 ${G.engKing.total.toLocaleString()}${G.engKing.topPost ? `・最高單篇 ${engagement(G.engKing.topPost).toLocaleString()}` : ""}` : ""} />
@@ -6009,6 +6012,27 @@ function DealerMixColumns({ months, rows, parts, bounds, boundLabels, height = 2
   );
 }
 
+/* ── 粉絲數異常提醒：單月成長率超過 50% 視為異常（保留原數值，只加註記） ── */
+const FAN_ANOMALY_RATE = 0.5;
+function fanAnomalies(fanRecords, pageId, months) {
+  return (months || []).map((m) => {
+    const fe = entriesInMonth(fanRecords, pageId, m).slice().sort((a, b) => (a.date || "").localeCompare(b.date || ""));
+    if (fe.length < 2 || !(fe[0].count > 0)) return null;
+    const first = fe[0], last = fe[fe.length - 1], rate = (last.count - first.count) / first.count;
+    return rate > FAN_ANOMALY_RATE ? { m, first, last, rate } : null;
+  }).filter(Boolean);
+}
+const fanAnomalyText = (a) => `${Number(a.m.slice(5))}月粉絲 ${a.first.count.toLocaleString()}（${a.first.date.slice(5).replace("-", "/")}）→ ${a.last.count.toLocaleString()}（${a.last.date.slice(5).replace("-", "/")}），單月 +${Math.round(a.rate * 100)}%`;
+function FanAlert({ list, compact }) {
+  if (!list || !list.length) return null;
+  const tip = list.map(fanAnomalyText).join("\n") + "\n數值已確認保留，但成長幅度異常偏高，解讀時請留意。";
+  return (
+    <div title={tip} style={{ fontSize: 11, color: "#C0573A", marginTop: 2, lineHeight: 1.45, cursor: "help", whiteSpace: compact ? "nowrap" : "normal" }}>
+      ⚠ {compact ? `${list.map((a) => Number(a.m.slice(5)) + "月").join("、")}粉絲成長異常（+${Math.round(Math.max(...list.map((a) => a.rate)) * 100)}%）` : list.map(fanAnomalyText).join("；") + "，數值異常偏高請留意"}
+    </div>
+  );
+}
+
 function DealerMixCompare({ rows, parts, focus, variant = "pair", height = 220 }) {
   // parts 由下往上堆疊；focus＝要在下方文字比較的項目 key 陣列
   const W = 560, H = height, padT = 8, padL = 8, padR = 8;
@@ -6280,7 +6304,9 @@ function DealerView({ pages, posts, fanRecords, groupRecords, events }) {
                         <td style={td}>{r.n ? `${fmtPct(pctOf(r.own, r.n))}／${fmtPct(pctOf(r.repost, r.n))}／${fmtPct(pctOf(r.ai, r.n))}` : "—"}</td>
                         <td style={td}>{r.star ? `⭐ ${r.star}` : "—"}</td>
                         <td style={td}>{r.fanLast == null ? "—" : r.fanLast.toLocaleString()}</td>
-                        <td style={{ ...td, color: tone(r.fanDiff) }}>{r.fanDiff == null ? "—" : `${r.fanDiff >= 0 ? "+" : ""}${r.fanDiff}（${pct1(r.fanRate)}）`}</td>
+                        <td style={{ ...td, color: tone(r.fanDiff) }}>{r.fanDiff == null ? "—" : `${r.fanDiff >= 0 ? "+" : ""}${r.fanDiff}（${pct1(r.fanRate)}）`}
+                          {r.fanRate > FAN_ANOMALY_RATE && <span title={fanAnomalies(fanRecords, pageId, [r.month]).map(fanAnomalyText).join("\n") + "\n數值已確認保留，但成長幅度異常偏高"} style={{ marginLeft: 4, color: "#C0573A", cursor: "help" }}>⚠</span>}
+                        </td>
                       </tr>
                     );
                   })}
@@ -6288,6 +6314,12 @@ function DealerView({ pages, posts, fanRecords, groupRecords, events }) {
               </table>
             </div>
           </div>
+
+          {fanAnomalies(fanRecords, pageId, months).length > 0 && (
+            <div style={{ marginTop: -6, padding: "10px 14px", borderRadius: 10, background: "#FBEFEA", color: "#A4472E", fontSize: 12.5, lineHeight: 1.7 }}>
+              ⚠ 粉絲數異常提醒：{fanAnomalies(fanRecords, pageId, months).map(fanAnomalyText).join("；")}。數值已確認保留，但成長幅度異常偏高，「每月粉絲成長數／成長率」圖表和進步排行解讀時請留意。
+            </div>
+          )}
 
           {/* 期間最佳貼文 */}
           {topPosts.length > 0 && (
@@ -6385,34 +6417,51 @@ function ProgressView({ pages, posts, fanRecords, groupRecords }) {
   const data = useMemo(() => {
     if (!baseMonths.length || !evalMonths.length || tooShort) return { ranked: [], out: [] };
     // 最小平方法斜率（每月變化量），略過空值
-    const slope = (vals) => {
-      const pts = vals.map((v, i) => [i, v]).filter((p) => p[1] != null);
+    const slope = (vals, xs) => {
+      const pts = vals.map((v, i) => [xs ? xs[i] : i, v]).filter((p) => p[1] != null);
       if (pts.length < 2) return null;
       const mx = pts.reduce((s, p) => s + p[0], 0) / pts.length, my = pts.reduce((s, p) => s + p[1], 0) / pts.length;
       const den = pts.reduce((s, p) => s + (p[0] - mx) ** 2, 0);
       return den ? pts.reduce((s, p) => s + (p[0] - mx) * (p[1] - my), 0) / den : null;
     };
+    const postMonths = {};
+    posts.forEach((p) => { (postMonths[p.pageId] = postMonths[p.pageId] || new Set()).add(p.month); });
     const list = pages.filter((p) => !p.hidden).map((page) => {
-      const B = periodStats({ pages, posts, fanRecords, groupRecords, pageId: page.id, months: baseMonths });
-      const E = periodStats({ pages, posts, fanRecords, groupRecords, pageId: page.id, months: evalMonths });
+      // 只用「有輸入資料」的月份（有貼文或有參賽分組）；沒輸入的月份不當成 0，另外註記
+      const has = postMonths[page.id] || new Set();
+      const active = (m) => has.has(m) || !!(groupRecords && groupRecords[m] && groupRecords[m][page.id]);
+      const allSel = single ? rangeMonths : [...new Set([...baseMonths, ...evalMonths])].sort();
+      const startM = allSel.find(active) || null;
+      const skipped = allSel.filter((m) => !active(m));
+      const from = (ms) => ms.filter(active);
+      const myRange = from(rangeMonths);
+      const myN = Math.min(N, Math.max(1, Math.floor(myRange.length / 2)));
+      const myBase = single ? myRange.slice(0, myN) : from(baseMonths);
+      const myEval = single ? myRange.slice(-myN) : from(evalMonths);
+      const B = periodStats({ pages, posts, fanRecords, groupRecords, pageId: page.id, months: myBase });
+      const E = periodStats({ pages, posts, fanRecords, groupRecords, pageId: page.id, months: myEval });
+      const late = startM && skipped.length ? skipped : null;
+      B.label = myBase; E.label = myEval;
       const g = lastEvalGroups[page.id] || "";
       let d, reason = "", T = null;
       if (useTrend) {
-        T = periodStats({ pages, posts, fanRecords, groupRecords, pageId: page.id, months: rangeMonths });
+        T = periodStats({ pages, posts, fanRecords, groupRecords, pageId: page.id, months: myRange });
         const ms = T.months;
+        const xs = myRange.map((m) => rangeMonths.indexOf(m)); // 用實際月份位置，跳過的月份留空
         const avgs = ms.map((r) => r.avg);
         const meanAvg = (() => { const v = avgs.filter((x) => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; })();
-        const sAvg = slope(avgs);
-        const sRank = slope(ms.map((r) => (r.rankAvg ? r.rankAvg.rank : null)));
+        const sAvg = slope(avgs, xs);
+        const sRank = slope(ms.map((r) => (r.rankAvg ? r.rankAvg.rank : null)), xs);
         d = {
-          n: slope(ms.map((r) => r.n)),
+          n: slope(ms.map((r) => r.n), xs),
           avg: sAvg != null && meanAvg ? sAvg / meanAvg : null,
-          fan: slope(ms.map((r) => (r.fanRate == null ? null : r.fanRate * 100))),
-          own: slope(ms.map((r) => (r.n ? pctOf(r.own, r.n) : null))),
+          fan: slope(ms.map((r) => (r.fanRate == null ? null : r.fanRate * 100)), xs),
+          own: slope(ms.map((r) => (r.n ? pctOf(r.own, r.n) : null)), xs),
           rank: sRank == null ? null : -sRank,
         };
-        if (T.perMonth < minPer) reason = `期間月均 ${fmtNum(T.perMonth, 1)} 篇，未達 ${minPer} 篇`;
-        else if (ms.filter((r) => r.n > 0).length < 2) reason = "有發文的月份少於 2 個月，無法看趨勢";
+        if (!startM) reason = "期間內沒有輸入資料";
+        else if (T.perMonth < minPer) reason = `期間月均 ${fmtNum(T.perMonth, 1)} 篇，未達 ${minPer} 篇`;
+        else if (ms.filter((r) => r.n > 0).length < 2) reason = "有輸入的月份少於 2 個月，無法看趨勢";
       } else {
         d = {
           n: E.perMonth - B.perMonth,
@@ -6421,10 +6470,14 @@ function ProgressView({ pages, posts, fanRecords, groupRecords }) {
           own: B.ownPct != null && E.ownPct != null ? E.ownPct - B.ownPct : null,
           rank: B.rank != null && E.rank != null ? B.rank - E.rank : null,
         };
-        if (E.perMonth < minPer) reason = `${single ? "期末" : "評比期"}月均 ${fmtNum(E.perMonth, 1)} 篇，未達 ${minPer} 篇`;
+        if (!startM) reason = "期間內沒有輸入資料";
+        else if (single && myRange.length < 2) reason = "有輸入的月份不到 2 個月，無法比較";
+        else if (!myEval.length) reason = "評比期沒有資料";
+        else if (E.perMonth < minPer) reason = `${single ? "期末" : "評比期"}月均 ${fmtNum(E.perMonth, 1)} 篇，未達 ${minPer} 篇`;
         else if (!B.n) reason = `${single ? "期初" : "基準期"}沒有貼文，無法比較`;
       }
-      return { page, g, B, E, T, d, reason };
+      const anom = fanAnomalies(fanRecords, page.id, single ? myRange : [...new Set([...myBase, ...myEval])]);
+      return { page, g, B, E, T, d, reason, late, anom };
     }).filter((r) => !scope || r.g === scope);
     const ok = list.filter((r) => !r.reason);
     // 每項指標在合格名單中換算成 0–100 的百分位分數（看名次，不怕極端值）
@@ -6480,7 +6533,7 @@ function ProgressView({ pages, posts, fanRecords, groupRecords }) {
         } else {
           o["篇均互動成長%"] = r.d.avg == null ? "" : r2(r.d.avg * 100); o["月均篇數增加"] = r2(r.d.n);
         }
-        o.備註 = r.reason || "";
+        o.備註 = [r.reason, ...(r.anom || []).map((a) => "⚠ " + fanAnomalyText(a) + "，數值異常偏高"), r.late ? `${r.late.map((m) => Number(m.slice(5)) + "月").join("、")} 未輸入，不列入計算` : ""].filter(Boolean).join("；");
         return o;
       };
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet([...data.ranked.map(toRow), ...data.out.map((r) => toRow(r, 0))]), "進步排行");
@@ -6609,18 +6662,20 @@ function ProgressView({ pages, posts, fanRecords, groupRecords }) {
                   <span style={{ width: 34, height: 34, borderRadius: 17, background: medal[i], color: "#fff", fontWeight: 700, fontSize: 16, display: "inline-flex", alignItems: "center", justifyContent: "center", fontFamily: "'Space Grotesk', sans-serif" }}>{i + 1}</span>
                   <div style={{ minWidth: 0 }}>
                     <div style={{ fontSize: 18, fontWeight: 700, color: "#33312C", fontFamily: "'Noto Serif TC', serif" }}>{r.page.name}</div>
-                    <div style={{ fontSize: 12, color: "#A6A096" }}>{r.g ? `${r.g} 組・` : ""}綜合進步分數 <b style={{ color: "#3A3A38", fontFamily: "'Space Grotesk', sans-serif" }}>{r.score.toFixed(1)}</b></div>
+                    <div style={{ fontSize: 12, color: "#A6A096" }}>{r.late ? `${r.late.map((m) => Number(m.slice(5)) + "月").join("、")} 未輸入・` : ""}{r.g ? `${r.g} 組・` : ""}綜合進步分數 <b style={{ color: "#3A3A38", fontFamily: "'Space Grotesk', sans-serif" }}>{r.score.toFixed(1)}</b></div>
                   </div>
                 </div>
                 <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13, color: "#5C5847", lineHeight: 1.75 }}>
                   {why(r).map((t, k) => <li key={k}>{t}</li>)}
                 </ul>
+                <FanAlert list={r.anom} />
               </div>
             ))}
           </div>
 
           {/* 完整排行 */}
           <SectionTitle icon="list" title={`完整排行（${data.ranked.length} 家合格${data.out.length ? `，${data.out.length} 家未列入` : ""}）`} />
+          <div style={{ fontSize: 12, color: "#A6A096", marginTop: -8 }}>只計算每家店「有輸入資料」的月份（有貼文或有參賽分組）；沒有輸入的月份不當成 0，會在店名下方以 ※ 註記。</div>
           <div style={{ ...styles.card, padding: 0, overflow: "hidden" }}>
             <div style={{ overflowX: "auto" }}>
               <table style={{ ...styles.table, minWidth: 980 }}>
@@ -6643,6 +6698,8 @@ function ProgressView({ pages, posts, fanRecords, groupRecords }) {
                       <td style={{ ...styles.td, whiteSpace: "nowrap" }}>
                         {r.g && <span style={{ display: "inline-flex", width: 18, height: 18, marginRight: 6, borderRadius: 5, background: GROUP_BGS[r.g], color: GROUP_COLORS[r.g], fontSize: 10.5, fontWeight: 700, alignItems: "center", justifyContent: "center" }}>{r.g}</span>}
                         {r.page.name}
+                        <FanAlert list={r.anom} compact />
+                        {r.late && <div style={{ fontSize: 11, color: "#B08968", marginTop: 2 }}>※ {r.late.map((m) => Number(m.slice(5)) + "月").join("、")} 未輸入，不列入計算</div>}
                       </td>
                       <td style={styles.td}>
                         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
