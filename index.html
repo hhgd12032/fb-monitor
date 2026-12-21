@@ -393,6 +393,12 @@ function App() {
         {view === "trend" && (
           <TrendView pages={pages} fanRecords={fanRecords} posts={posts} groupRecords={groupRecords} events={events} />
         )}
+        {view === "dealer" && (
+          <DealerView pages={pages} posts={posts} fanRecords={fanRecords} groupRecords={groupRecords} events={events} />
+        )}
+        {view === "progress" && (
+          <ProgressView pages={pages} posts={posts} fanRecords={fanRecords} groupRecords={groupRecords} />
+        )}
         {view === "settings" && (
           <SettingsView
             pages={pages} fanRecords={fanRecords} posts={posts} groupRecords={groupRecords} events={events}
@@ -446,6 +452,8 @@ function Sidebar({ view, setView, pageCount }) {
     { key: "input", label: "本月輸入", icon: "edit" },
     { key: "report", label: "月 / 季報表", icon: "chart" },
     { key: "trend", label: "趨勢總覽", icon: "trend" },
+    { key: "dealer", label: "經銷商檔案", icon: "users" },
+    { key: "progress", label: "進步排行榜", icon: "arrowUp" },
     { key: "pages", label: "粉絲團清單", icon: "list" },
     { key: "settings", label: "設定與備份", icon: "save" },
   ];
@@ -3398,6 +3406,8 @@ function QuarterReportView({ pages, posts, fanRecords, groupRecords, events, sho
   const [year, setYear] = useState(latestDataMonth.slice(0, 4));
   const [quarter, setQuarter] = useState(Math.ceil(parseInt(latestDataMonth.slice(5, 7)) / 3));
   const [customMonths, setCustomMonths] = useState(() => allMonths.slice(-3));
+  const [rangeS, setRangeS] = useState(() => { const g = Object.keys(groupRecords || {}).sort()[0]; return g && allMonths.includes(g) ? g : allMonths[0] || ""; });
+  const [rangeE, setRangeE] = useState(() => allMonths[allMonths.length - 1] || "");
   const [groupFilter, setGroupFilter] = useState(""); // "" | A | B | C
   const [participantsOnly, setParticipantsOnly] = useState(true);
   const [excludeLive, setExcludeLive] = useState(false);
@@ -3418,11 +3428,13 @@ function QuarterReportView({ pages, posts, fanRecords, groupRecords, events, sho
 
   const qMonths = useMemo(() => {
     if (qMode === "fixed") return QUARTER_DEFS[quarter - 1].mm.map((mm) => `${year}-${mm}`);
+    if (qMode === "range") return allMonths.filter((m) => m >= rangeS && m <= rangeE);
     return [...customMonths].sort();
-  }, [qMode, year, quarter, customMonths]);
+  }, [qMode, year, quarter, customMonths, rangeS, rangeE, allMonths]);
 
   const rangeLabel = qMode === "fixed"
     ? `${year} Q${quarter}（${parseInt(qMonths[0].slice(5))}–${parseInt(qMonths[2].slice(5))}月）`
+    : qMode === "range" && qMonths.length ? `${monthLabel(qMonths[0])}–${monthLabel(qMonths[qMonths.length - 1])}（${qMonths.length} 個月）`
     : qMonths.length ? qMonths.map((m) => `${parseInt(m.slice(5))}月`).join("、") : "未選月份";
 
   const toggleCustomMonth = (m) =>
@@ -3519,7 +3531,7 @@ function QuarterReportView({ pages, posts, fanRecords, groupRecords, events, sho
     const html = buildQuarterReportHtml({ ...promptCtx(), aiResult: qAiResult });
     const blob = new Blob([html], { type: "text/html;charset=utf-8" });
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
-    a.download = `Honda季報_${qMode === "fixed" ? `${year}Q${quarter}` : qMonths.join("_")}.html`; a.click();
+    a.download = `Honda季報_${qMode === "fixed" ? `${year}Q${quarter}` : qMode === "range" && qMonths.length ? `${qMonths[0]}至${qMonths[qMonths.length - 1]}` : qMonths.join("_")}.html`; a.click();
     showToast("HTML 季報已下載");
   };
 
@@ -3568,7 +3580,7 @@ function QuarterReportView({ pages, posts, fanRecords, groupRecords, events, sho
         });
       }));
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(mixRows), "各店每月發文結構");
-      const fname = qMode === "fixed" ? `${year}Q${quarter}` : qMonths.join("_");
+      const fname = qMode === "fixed" ? `${year}Q${quarter}` : qMode === "range" && qMonths.length ? `${qMonths[0]}至${qMonths[qMonths.length - 1]}` : qMonths.join("_");
       XLSX.writeFile(wb, `粉絲團季報_${fname}${groupFilter ? "_" + groupFilter + "組" : ""}.xlsx`);
       showToast("已匯出季報 Excel");
     } catch (e) {
@@ -3604,9 +3616,22 @@ function QuarterReportView({ pages, posts, fanRecords, groupRecords, events, sho
         <div style={{ display: "flex", gap: 7, marginBottom: 14, flexWrap: "wrap" }}>
           <button style={{ ...styles.chipBtn, ...(qMode === "fixed" ? styles.chipBtnActive : {}) }} onClick={() => setQMode("fixed")}>固定季度</button>
           <button style={{ ...styles.chipBtn, ...(qMode === "custom" ? styles.chipBtnActive : {}) }} onClick={() => setQMode("custom")}>自選三個月</button>
+          <button style={{ ...styles.chipBtn, ...(qMode === "range" ? styles.chipBtnActive : {}) }} onClick={() => setQMode("range")}>自訂區間</button>
         </div>
 
-        {qMode === "fixed" ? (
+        {qMode === "range" ? (
+          <Field label={`選擇起訖月份（不限月數，目前 ${qMonths.length} 個月）`}>
+            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+              <select style={{ ...styles.input, width: "auto" }} value={rangeS} onChange={(e) => { setRangeS(e.target.value); if (e.target.value > rangeE) setRangeE(e.target.value); }}>
+                {allMonths.map((m) => <option key={m} value={m}>{monthLabel(m)}</option>)}
+              </select>
+              <span style={{ color: "#A6A096" }}>～</span>
+              <select style={{ ...styles.input, width: "auto" }} value={rangeE} onChange={(e) => { setRangeE(e.target.value); if (e.target.value < rangeS) setRangeS(e.target.value); }}>
+                {allMonths.map((m) => <option key={m} value={m}>{monthLabel(m)}</option>)}
+              </select>
+            </div>
+          </Field>
+        ) : qMode === "fixed" ? (
           <div style={{ display: "flex", gap: 10, alignItems: "flex-end", flexWrap: "wrap" }}>
             <Field label="年份">
               <select style={{ ...styles.input, width: 110 }} value={year} onChange={(e) => setYear(e.target.value)}>
@@ -5793,6 +5818,576 @@ function BarChartCard({ title, items, onDownloadName, unit, allowNegative }) {
           </svg>
         </div>
       )}
+    </div>
+  );
+}
+
+/* ============================================================ 經銷商檔案：單一經銷商逐月表現 ============================================================ */
+function dealerMonthStats({ pages, posts, fanRecords, groupRecords, pageId, month }) {
+  const mg = (groupRecords && groupRecords[month]) || {};
+  const g = mg[pageId] || "";
+  const mp = posts.filter((p) => p.month === month);
+  const calc = (id) => {
+    const pp = mp.filter((p) => p.pageId === id);
+    const total = pp.reduce((s, p) => s + engagement(p), 0);
+    const fe = entriesInMonth(fanRecords, id, month).slice().sort((a, b) => (a.date || "").localeCompare(b.date || ""));
+    const first = fe[0], last = fe[fe.length - 1];
+    return {
+      id, pp, n: pp.length, total, avg: pp.length ? total / pp.length : null,
+      fanFirst: first ? first.count : null, fanLast: last ? last.count : null,
+      fanDiff: fe.length > 1 ? last.count - first.count : null,
+      fanRate: fe.length > 1 && first.count > 0 ? (last.count - first.count) / first.count : null,
+      ...mixOf(pp), star: pp.filter((p) => p.star).length,
+    };
+  };
+  const me = calc(pageId);
+  // 同組比較（該月的組別）
+  const peers = g ? pages.filter((p) => mg[p.id] === g).map((p) => calc(p.id)) : [];
+  const avgOf = (key) => {
+    const v = peers.map((x) => x[key]).filter((x) => x != null);
+    return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
+  };
+  const rankBy = (key) => {
+    if (!g || me[key] == null) return null;
+    const v = peers.filter((x) => x[key] != null).sort((a, b) => b[key] - a[key]);
+    const i = v.findIndex((x) => x.id === pageId);
+    return i < 0 ? null : { rank: i + 1, of: v.length };
+  };
+  return {
+    month, g, ...me,
+    groupAvg: { n: avgOf("n"), avg: avgOf("avg"), fanRate: avgOf("fanRate") },
+    rankAvg: rankBy("avg"), rankN: rankBy("n"), rankFan: rankBy("fanRate"),
+  };
+}
+
+function MiniTrend({ months, values, avgs, fmt, color = "#008C7A", height = 150, emptyText = "無資料" }) {
+  const W = 560, H = height, padL = 10, padR = 10, padT = 22, padB = 26;
+  const all = [...values, ...(avgs || [])].filter((v) => v != null);
+  if (!all.length) return <div style={{ height: H, display: "flex", alignItems: "center", justifyContent: "center", color: "#C0B9AA", fontSize: 13 }}>{emptyText}</div>;
+  let lo = Math.min(...all), hi = Math.max(...all);
+  if (hi === lo) { hi += 1; lo = Math.max(0, lo - 1); }
+  const pad = (hi - lo) * 0.15; lo = Math.max(0, lo - pad); hi += pad;
+  const n = months.length;
+  const x = (i) => (n === 1 ? W / 2 : padL + 18 + (i * (W - padL - padR - 36)) / (n - 1));
+  const y = (v) => padT + (1 - (v - lo) / (hi - lo)) * (H - padT - padB);
+  const path = (arr) => {
+    let d = "", pen = false;
+    arr.forEach((v, i) => { if (v == null) { pen = false; return; } d += `${pen ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)} `; pen = true; });
+    return d;
+  };
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", height: "auto", display: "block" }}>
+      <line x1={padL} x2={W - padR} y1={H - padB} y2={H - padB} stroke="#E6E1D6" />
+      {avgs && <path d={path(avgs)} fill="none" stroke="#B5AE9F" strokeWidth="1.6" strokeDasharray="4 4" />}
+      <path d={path(values)} fill="none" stroke={color} strokeWidth="2.4" strokeLinejoin="round" />
+      {values.map((v, i) => v != null && (
+        <g key={i}>
+          <circle cx={x(i)} cy={y(v)} r="4" fill="#fff" stroke={color} strokeWidth="2" />
+          <text x={x(i)} y={y(v) - 9} textAnchor="middle" fontSize="12" fontWeight="600" fill="#3A3A38" fontFamily="'Space Grotesk', sans-serif">{fmt(v)}</text>
+        </g>
+      ))}
+      {months.map((m, i) => (
+        <text key={m} x={x(i)} y={H - 8} textAnchor="middle" fontSize="11.5" fill="#A6A096">{Number(m.slice(5))}月</text>
+      ))}
+    </svg>
+  );
+}
+
+function DealerView({ pages, posts, fanRecords, groupRecords, events }) {
+  const allMonths = useMemo(() => {
+    const set = new Set(posts.map((p) => p.month));
+    Object.values(fanRecords).forEach((list) => (list || []).forEach((e) => set.add((e.date || "").slice(0, 7))));
+    Object.keys(groupRecords || {}).forEach((m) => set.add(m));
+    set.delete(""); set.delete(undefined);
+    return [...set].sort();
+  }, [posts, fanRecords, groupRecords]);
+  const visible = pages.filter((p) => !p.hidden);
+  const [pageId, setPageId] = useState(() => (visible[0] || pages[0] || {}).id || "");
+  const [start, setStart] = useState("");
+  const [end, setEnd] = useState("");
+  useEffect(() => {
+    if (!allMonths.length) return;
+    const gm = Object.keys(groupRecords || {}).sort();
+    if (!start || !allMonths.includes(start)) setStart(gm.length && allMonths.includes(gm[0]) ? gm[0] : allMonths[0]);
+    if (!end || !allMonths.includes(end)) setEnd(allMonths[allMonths.length - 1]);
+  }, [allMonths]);
+  const months = allMonths.filter((m) => (!start || m >= start) && (!end || m <= end));
+  const page = pages.find((p) => p.id === pageId);
+  const ref = useRef(null);
+
+  const rows = useMemo(() => months.map((m) => dealerMonthStats({ pages, posts, fanRecords, groupRecords, pageId, month: m })),
+    [months.join(), pages, posts, fanRecords, groupRecords, pageId]);
+
+  // 期間總覽
+  const pp = rows.flatMap((r) => r.pp);
+  const totEng = pp.reduce((s, p) => s + engagement(p), 0);
+  const mix = mixOf(pp);
+  const fanRows = rows.filter((r) => r.fanLast != null);
+  const fanStart = rows.find((r) => r.fanFirst != null)?.fanFirst ?? null;
+  const fanEnd = fanRows.length ? fanRows[fanRows.length - 1].fanLast : null;
+  const fanChange = fanStart != null && fanEnd != null ? fanEnd - fanStart : null;
+  const fanChangeRate = fanChange != null && fanStart > 0 ? fanChange / fanStart : null;
+  const withPosts = rows.filter((r) => r.n > 0);
+  // 首末月比較：用期間內第一個與最後一個「有發文」的月份
+  const firstR = withPosts[0] || rows[0], lastR = withPosts[withPosts.length - 1] || rows[rows.length - 1];
+  const cmpLabel = firstR && lastR && firstR.month !== lastR.month ? `${Number(firstR.month.slice(5))}月→${Number(lastR.month.slice(5))}月` : "";
+  const delta = (a, b) => (a == null || b == null ? null : b - a);
+  const arrow = (d, digits = 0, unit = "") => (d == null ? "" : `${d > 0 ? "▲" : d < 0 ? "▼" : "－"} ${Math.abs(d).toFixed(digits)}${unit}`);
+  const tone = (d) => (d == null || d === 0 ? "#A6A096" : d > 0 ? "#7B8F77" : "#C08081");
+  const topPosts = [...pp].sort((a, b) => engagement(b) - engagement(a)).slice(0, 5);
+  const curG = rows[rows.length - 1]?.g || lastR?.g || "";
+  const pct1 = (v) => (v == null ? "—" : `${v >= 0 ? "+" : ""}${(v * 100).toFixed(1)}%`);
+
+  // 依組別整理下拉選單
+  const lastGroups = (groupRecords && groupRecords[allMonths[allMonths.length - 1]]) || {};
+  const opts = ["A", "B", "C", ""].map((g) => ({ g, list: visible.filter((p) => (lastGroups[p.id] || "") === g) })).filter((x) => x.list.length);
+
+  const exportExcel = () => {
+    try {
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows.map((r) => ({
+        月份: r.month, 組別: r.g || "", 篇數: r.n, 互動總數: r.total, 篇均互動: r.avg == null ? "" : Number(r.avg.toFixed(1)),
+        "組內名次(篇均互動)": r.rankAvg ? `${r.rankAvg.rank}/${r.rankAvg.of}` : "", "同組平均篇均互動": r.groupAvg.avg == null ? "" : Number(r.groupAvg.avg.toFixed(1)),
+        "影音%": r.n ? Math.round(pctOf(r.av, r.n)) : "", "自製%": r.n ? Math.round(pctOf(r.own, r.n)) : "", "轉發%": r.n ? Math.round(pctOf(r.repost, r.n)) : "", "AI%": r.n ? Math.round(pctOf(r.ai, r.n)) : "",
+        點子王篇數: r.star, 月初粉絲: r.fanFirst ?? "", 月底粉絲: r.fanLast ?? "", 粉絲增加: r.fanDiff ?? "", "粉絲成長率%": r.fanRate == null ? "" : Number((r.fanRate * 100).toFixed(2)),
+      }))), "逐月表現");
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(pp.slice().sort((a, b) => (a.date || "").localeCompare(b.date || "")).map((p) => ({
+        日期: p.date, 形式: (POST_FORMATS.find((f) => f.value === formatOf(p)) || {}).label || "", 類型: (POST_SOURCES.find((s) => s.value === (p.source || "original")) || {}).label || "",
+        內容: (p.tags || []).join("、"), 讚: p.likes || 0, 留言: p.comments || 0, 分享: p.shares || 0, 互動: engagement(p), 點子王: p.star ? "★" : "", 連結: p.url || "",
+      }))), "期間貼文");
+      XLSX.writeFile(wb, `經銷商檔案_${page ? page.name : ""}_${start}_${end}.xlsx`);
+    } catch (e) { console.error(e); alert("匯出失敗，請稍後再試"); }
+  };
+
+  const sel = { ...styles.input, width: "auto", padding: "7px 10px" };
+  const kpi = (label, value, sub, subColor) => (
+    <div style={{ ...styles.card, padding: "14px 16px", display: "flex", flexDirection: "column", gap: 4 }}>
+      <div style={{ fontSize: 12, color: "#A6A096" }}>{label}</div>
+      <div style={{ fontSize: 22, fontWeight: 600, color: "#33312C", fontFamily: "'Space Grotesk', sans-serif" }}>{value}</div>
+      <div style={{ fontSize: 12, color: subColor || "#A6A096", minHeight: 16 }}>{sub}</div>
+    </div>
+  );
+  const th = { ...styles.th, textAlign: "right", whiteSpace: "nowrap" };
+  const td = { ...styles.td, textAlign: "right", fontFamily: "'Space Grotesk', sans-serif", whiteSpace: "nowrap" };
+
+  return (
+    <div style={styles.viewWrap}>
+      <ExportNameCtx.Provider value={{ prefix: `經銷商檔案_${page ? page.name : ""}`, caption: `Honda 粉絲團監測站｜${page ? page.name : ""}｜${monthLabel(start)}–${monthLabel(end)}` }}>
+      <Header title="經銷商檔案" subtitle="單一經銷商在所選期間的逐月表現與變化">
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          <select style={{ ...sel, fontWeight: 600 }} value={pageId} onChange={(e) => setPageId(e.target.value)}>
+            {opts.map(({ g, list }) => (
+              <optgroup key={g || "-"} label={g ? `${g} 組` : "未分組"}>
+                {list.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </optgroup>
+            ))}
+          </select>
+          <select style={sel} value={start} onChange={(e) => { setStart(e.target.value); if (e.target.value > end) setEnd(e.target.value); }}>
+            {allMonths.map((m) => <option key={m} value={m}>{monthLabel(m)}</option>)}
+          </select>
+          <span style={{ color: "#A6A096" }}>～</span>
+          <select style={sel} value={end} onChange={(e) => { setEnd(e.target.value); if (e.target.value < start) setStart(e.target.value); }}>
+            {allMonths.map((m) => <option key={m} value={m}>{monthLabel(m)}</option>)}
+          </select>
+          <button style={styles.primaryBtn} onClick={exportExcel}><Icon name="download" size={15} /> 匯出 Excel</button>
+        </div>
+      </Header>
+
+      {!page || !rows.length ? (
+        <div style={styles.card}><EmptyState text="尚無資料" /></div>
+      ) : (
+        <>
+          {/* 經銷商資訊 */}
+          <div style={{ ...styles.card, padding: "14px 18px", display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+            {curG && <span style={{ width: 28, height: 28, borderRadius: 7, background: GROUP_COLORS[curG], color: "#fff", fontWeight: 700, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>{curG}</span>}
+            <span style={{ fontSize: 20, fontWeight: 700, color: "#33312C", fontFamily: "'Noto Serif TC', serif" }}>{page.name}</span>
+            <span style={{ fontSize: 13, color: "#7A7568" }}>{monthLabel(start)} – {monthLabel(end)}・共 {months.length} 個月・有發文 {withPosts.length} 個月</span>
+            {page.url && (
+              <a href={page.url} target="_blank" rel="noreferrer" style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 6, padding: "7px 14px", borderRadius: 8, background: "#8A9A8E", color: "#fff", textDecoration: "none", fontSize: 13 }}>
+                <Icon name="link" size={14} /> 開啟粉絲團
+              </a>
+            )}
+          </div>
+
+          {/* 期間 KPI（變化＝最後一個月 vs 第一個月） */}
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 12 }}>
+            {kpi("期間發文", `${pp.length} 篇`, `月均 ${fmtNum(months.length ? pp.length / months.length : 0, 1)} 篇｜${cmpLabel} ${arrow(delta(firstR.n, lastR.n), 0, " 篇")}`, tone(delta(firstR.n, lastR.n)))}
+            {kpi("篇均互動", pp.length ? fmtNum(totEng / pp.length, 1) : "—", `總互動 ${totEng.toLocaleString()}｜${cmpLabel} ${arrow(delta(firstR.avg, lastR.avg), 1)}`, tone(delta(firstR.avg, lastR.avg)))}
+            {kpi("粉絲數", fanEnd != null ? fanEnd.toLocaleString() : "—", fanChange != null ? `期間 ${fanChange >= 0 ? "+" : ""}${fanChange.toLocaleString()} 人（${pct1(fanChangeRate)}）` : "粉絲紀錄不足", tone(fanChange))}
+            {kpi("影音比例", pp.length ? fmtPct(pctOf(mix.av, mix.n)) : "—", `${cmpLabel} ${arrow(delta(firstR.n ? pctOf(firstR.av, firstR.n) : null, lastR.n ? pctOf(lastR.av, lastR.n) : null), 0, " 個百分點")}`, tone(delta(firstR.n ? pctOf(firstR.av, firstR.n) : null, lastR.n ? pctOf(lastR.av, lastR.n) : null)))}
+            {kpi("自製比例", pp.length ? fmtPct(pctOf(mix.own, mix.n)) : "—", `轉發 ${fmtPct(pctOf(mix.repost, mix.n))}・AI ${fmtPct(pctOf(mix.ai, mix.n))}`)}
+            {kpi("點子王", `${pp.filter((p) => p.star).length} 篇`, `${rows.filter((r) => r.star > 0).length} 個月有入選`)}
+          </div>
+
+          {/* 逐月趨勢 */}
+          <SectionTitle icon="trend" title="逐月趨勢（實線＝這家店，虛線＝同組平均）" />
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(380px, 100%), 1fr))", gap: 14 }}>
+            <ExportCard name="每月發文篇數" title="每月發文篇數">
+              <MiniTrend months={months} values={rows.map((r) => r.n)} avgs={rows.map((r) => r.groupAvg.n)} fmt={(v) => fmtNum(v, v % 1 ? 1 : 0)} color={GROUP_COLORS[curG] || "#008C7A"} />
+            </ExportCard>
+            <ExportCard name="每月篇均互動" title="每月篇均互動（讚＋留言＋分享）">
+              <MiniTrend months={months} values={rows.map((r) => r.avg)} avgs={rows.map((r) => r.groupAvg.avg)} fmt={(v) => fmtNum(v, 1)} color={GROUP_COLORS[curG] || "#008C7A"} />
+            </ExportCard>
+            <ExportCard name="每月粉絲數" title="月底粉絲數">
+              <MiniTrend months={months} values={rows.map((r) => r.fanLast)} fmt={(v) => v.toLocaleString()} color={GROUP_COLORS[curG] || "#008C7A"} emptyText="尚無粉絲紀錄" />
+            </ExportCard>
+            <ExportCard name="每月粉絲成長率" title="每月粉絲成長率">
+              <MiniTrend months={months} values={rows.map((r) => (r.fanRate == null ? null : r.fanRate * 100))} avgs={rows.map((r) => (r.groupAvg.fanRate == null ? null : r.groupAvg.fanRate * 100))} fmt={(v) => `${v.toFixed(1)}%`} color={GROUP_COLORS[curG] || "#008C7A"} emptyText="尚無粉絲紀錄" />
+            </ExportCard>
+          </div>
+
+          {/* 逐月明細 */}
+          <SectionTitle icon="list" title="逐月明細" />
+          <div ref={ref} style={{ ...styles.card, padding: 0, overflow: "hidden" }}>
+            <div style={{ overflowX: "auto" }}>
+              <table style={{ ...styles.table, minWidth: 980 }}>
+                <thead>
+                  <tr>
+                    <th style={{ ...styles.th, whiteSpace: "nowrap" }}>月份</th>
+                    <th style={{ ...styles.th, textAlign: "center" }}>組別</th>
+                    <th style={th}>篇數</th>
+                    <th style={th}>互動總數</th>
+                    <th style={th}>篇均互動</th>
+                    <th style={th}>組內名次<br /><span style={{ fontWeight: 400, fontSize: 11 }}>篇均互動</span></th>
+                    <th style={th}>影音</th>
+                    <th style={th}>自製／轉發／AI</th>
+                    <th style={th}>點子王</th>
+                    <th style={th}>月底粉絲</th>
+                    <th style={th}>粉絲成長</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((r, i) => {
+                    const prev = rows[i - 1];
+                    const dAvg = prev && prev.avg != null && r.avg != null ? r.avg - prev.avg : null;
+                    return (
+                      <tr key={r.month} style={styles.tr}>
+                        <td style={{ ...styles.td, fontWeight: 600, whiteSpace: "nowrap" }}>{monthLabel(r.month)}</td>
+                        <td style={{ ...styles.td, textAlign: "center" }}>{r.g ? <span style={{ display: "inline-flex", width: 20, height: 20, borderRadius: 5, background: GROUP_BGS[r.g], color: GROUP_COLORS[r.g], fontSize: 11, fontWeight: 700, alignItems: "center", justifyContent: "center" }}>{r.g}</span> : "—"}</td>
+                        <td style={{ ...td, color: r.n ? "#3A3A38" : "#D0CAC0" }}>{r.n || "—"}</td>
+                        <td style={td}>{r.n ? r.total.toLocaleString() : "—"}</td>
+                        <td style={td}>{r.avg == null ? "—" : fmtNum(r.avg, 1)}
+                          {dAvg != null && <span style={{ marginLeft: 6, fontSize: 11, color: tone(dAvg) }}>{dAvg > 0 ? "▲" : dAvg < 0 ? "▼" : ""}</span>}
+                        </td>
+                        <td style={td}>{r.rankAvg ? <span><b>{r.rankAvg.rank}</b><span style={{ color: "#A6A096" }}> / {r.rankAvg.of}</span></span> : "—"}</td>
+                        <td style={td}>{r.n ? fmtPct(pctOf(r.av, r.n)) : "—"}</td>
+                        <td style={td}>{r.n ? `${fmtPct(pctOf(r.own, r.n))}／${fmtPct(pctOf(r.repost, r.n))}／${fmtPct(pctOf(r.ai, r.n))}` : "—"}</td>
+                        <td style={td}>{r.star ? `⭐ ${r.star}` : "—"}</td>
+                        <td style={td}>{r.fanLast == null ? "—" : r.fanLast.toLocaleString()}</td>
+                        <td style={{ ...td, color: tone(r.fanDiff) }}>{r.fanDiff == null ? "—" : `${r.fanDiff >= 0 ? "+" : ""}${r.fanDiff}（${pct1(r.fanRate)}）`}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* 期間最佳貼文 */}
+          {topPosts.length > 0 && (
+            <>
+              <SectionTitle icon="heart" title={`期間互動最高貼文 TOP ${topPosts.length}`} />
+              <div style={{ ...styles.card, padding: 0, overflow: "hidden" }}>
+                <table style={styles.table}>
+                  <tbody>
+                    {topPosts.map((p, i) => {
+                      const f = POST_FORMATS.find((x) => x.value === formatOf(p));
+                      return (
+                        <tr key={p.id} style={styles.tr}>
+                          <td style={{ ...styles.td, width: 40, fontFamily: "'Space Grotesk', sans-serif", fontWeight: 700, color: i < 3 ? "#B08968" : "#A6A096" }}>{i + 1}</td>
+                          <td style={{ ...styles.td, whiteSpace: "nowrap" }}>{p.date}</td>
+                          <td style={styles.td}>{f ? f.label : "—"}{p.star ? " ⭐" : ""}{(p.tags || []).length ? <span style={{ color: "#A6A096" }}>・{p.tags.join("、")}</span> : null}</td>
+                          <td style={{ ...td, fontWeight: 600 }}>{engagement(p).toLocaleString()}</td>
+                          <td style={{ ...styles.td, width: 60 }}>{p.url ? <a href={p.url} target="_blank" rel="noreferrer" style={{ color: "#8A9A8E" }}>連結</a> : ""}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </>
+      )}
+      </ExportNameCtx.Provider>
+    </div>
+  );
+}
+
+/* ============================================================ 進步排行榜：基準期 vs 評比期 ============================================================ */
+const PROGRESS_METRICS = [
+  { key: "avg", label: "篇均互動", hint: "評比期篇均互動相對基準期的成長率" },
+  { key: "n", label: "發文量", hint: "月均篇數增加了幾篇" },
+  { key: "fan", label: "粉絲成長", hint: "平均每月粉絲成長率提高幾個百分點" },
+  { key: "own", label: "自製比例", hint: "自製貼文比例提高幾個百分點" },
+];
+
+function periodStats({ pages, posts, fanRecords, groupRecords, pageId, months }) {
+  const ms = months.map((m) => dealerMonthStats({ pages, posts, fanRecords, groupRecords, pageId, month: m }));
+  const pp = ms.flatMap((r) => r.pp);
+  const total = pp.reduce((s, p) => s + engagement(p), 0);
+  const mix = mixOf(pp);
+  const rates = ms.map((r) => r.fanRate).filter((v) => v != null);
+  const ranks = ms.map((r) => r.rankAvg).filter(Boolean);
+  return {
+    months: ms, n: pp.length, perMonth: months.length ? pp.length / months.length : 0,
+    avg: pp.length ? total / pp.length : null, total,
+    fanRate: rates.length ? rates.reduce((a, b) => a + b, 0) / rates.length : null,
+    ownPct: pp.length ? pctOf(mix.own, mix.n) : null, avPct: pp.length ? pctOf(mix.av, mix.n) : null,
+    rank: ranks.length ? ranks.reduce((s, r) => s + r.rank, 0) / ranks.length : null,
+    star: pp.filter((p) => p.star).length,
+  };
+}
+
+function ProgressView({ pages, posts, fanRecords, groupRecords }) {
+  const allMonths = useMemo(() => {
+    const set = new Set(posts.map((p) => p.month));
+    Object.keys(groupRecords || {}).forEach((m) => set.add(m));
+    set.delete(""); set.delete(undefined);
+    return [...set].sort();
+  }, [posts, groupRecords]);
+  const gm = Object.keys(groupRecords || {}).sort();
+  const first = gm[0] || allMonths[0] || "";
+  const idx0 = Math.max(0, allMonths.indexOf(first));
+  const [bS, setBS] = useState(allMonths[idx0] || "");
+  const [bE, setBE] = useState(allMonths[Math.min(idx0 + 2, allMonths.length - 1)] || "");
+  const [eS, setES] = useState(allMonths[Math.min(idx0 + 3, allMonths.length - 1)] || "");
+  const [eE, setEE] = useState(allMonths[allMonths.length - 1] || "");
+  const [scope, setScope] = useState(""); // "" 全體 | A | B | C
+  const [minPer, setMinPer] = useState(4);
+  const [w, setW] = useState({ avg: 40, n: 30, fan: 20, own: 10 });
+  const [showAll, setShowAll] = useState(false);
+  const podiumRef = useRef(null);
+
+  const baseMonths = allMonths.filter((m) => m >= bS && m <= bE);
+  const evalMonths = allMonths.filter((m) => m >= eS && m <= eE);
+  const overlap = baseMonths.some((m) => evalMonths.includes(m));
+  const lastEvalGroups = (groupRecords && groupRecords[evalMonths[evalMonths.length - 1]]) || {};
+
+  const data = useMemo(() => {
+    if (!baseMonths.length || !evalMonths.length) return { ranked: [], out: [] };
+    const list = pages.filter((p) => !p.hidden).map((page) => {
+      const B = periodStats({ pages, posts, fanRecords, groupRecords, pageId: page.id, months: baseMonths });
+      const E = periodStats({ pages, posts, fanRecords, groupRecords, pageId: page.id, months: evalMonths });
+      const g = lastEvalGroups[page.id] || "";
+      const d = {
+        n: E.perMonth - B.perMonth,
+        avg: B.avg != null && E.avg != null && B.avg > 0 ? (E.avg - B.avg) / B.avg : null,
+        fan: B.fanRate != null && E.fanRate != null ? (E.fanRate - B.fanRate) * 100 : null,
+        own: B.ownPct != null && E.ownPct != null ? E.ownPct - B.ownPct : null,
+        rank: B.rank != null && E.rank != null ? B.rank - E.rank : null,
+      };
+      let reason = "";
+      if (E.perMonth < minPer) reason = `評比期月均 ${fmtNum(E.perMonth, 1)} 篇，未達 ${minPer} 篇`;
+      else if (!B.n) reason = "基準期沒有貼文，無法比較";
+      return { page, g, B, E, d, reason };
+    }).filter((r) => !scope || r.g === scope);
+    const ok = list.filter((r) => !r.reason);
+    // 每項指標在合格名單中換算成 0–100 的百分位分數（看名次，不怕極端值）
+    PROGRESS_METRICS.forEach(({ key }) => {
+      const vals = ok.filter((r) => r.d[key] != null).sort((a, b) => a.d[key] - b.d[key]);
+      ok.forEach((r) => {
+        if (r.d[key] == null) { r[`s_${key}`] = null; return; }
+        if (vals.length === 1) { r[`s_${key}`] = 100; return; }
+        const lo = vals.findIndex((x) => x.d[key] === r.d[key]);
+        let hi = lo; while (hi + 1 < vals.length && vals[hi + 1].d[key] === r.d[key]) hi++;
+        r[`s_${key}`] = (((lo + hi) / 2) / (vals.length - 1)) * 100;
+      });
+    });
+    ok.forEach((r) => {
+      let sw = 0, sum = 0;
+      PROGRESS_METRICS.forEach(({ key }) => { const sc = r[`s_${key}`]; if (sc != null && w[key] > 0) { sw += w[key]; sum += w[key] * sc; } });
+      r.score = sw ? sum / sw : 0;
+    });
+    ok.sort((a, b) => b.score - a.score || (b.d.avg ?? -9) - (a.d.avg ?? -9));
+    return { ranked: ok, out: list.filter((r) => r.reason) };
+  }, [pages, posts, fanRecords, groupRecords, baseMonths.join(), evalMonths.join(), scope, minPer, w.avg, w.n, w.fan, w.own]);
+
+  const span = (ms) => (ms.length ? `${Number(ms[0].slice(5))}${ms.length > 1 ? `–${Number(ms[ms.length - 1].slice(5))}` : ""}月` : "—");
+  const f1 = (v, d = 1) => (v == null ? "—" : fmtNum(v, d));
+  const sign = (v, d = 1, unit = "") => (v == null ? "—" : `${v > 0 ? "+" : ""}${v.toFixed(d)}${unit}`);
+  const tone = (v) => (v == null || Math.abs(v) < 1e-9 ? "#A6A096" : v > 0 ? "#7B8F77" : "#C08081");
+  const why = (r) => {
+    const parts = [];
+    if (r.d.avg != null) parts.push(`篇均互動 ${f1(r.B.avg)} → ${f1(r.E.avg)}（${sign(r.d.avg * 100, 0, "%")}）`);
+    parts.push(`月均發文 ${f1(r.B.perMonth)} → ${f1(r.E.perMonth)} 篇`);
+    if (r.d.rank != null && Math.abs(r.d.rank) >= 0.5) parts.push(`組內名次 ${f1(r.B.rank)} → ${f1(r.E.rank)}`);
+    if (r.d.own != null && Math.abs(r.d.own) >= 5) parts.push(`自製比例 ${fmtPct(r.B.ownPct)} → ${fmtPct(r.E.ownPct)}`);
+    if (r.d.fan != null) parts.push(`粉絲月成長率 ${(r.B.fanRate * 100).toFixed(1)}% → ${(r.E.fanRate * 100).toFixed(1)}%`);
+    return parts;
+  };
+
+  const exportExcel = () => {
+    try {
+      const wb = XLSX.utils.book_new();
+      const toRow = (r, i) => ({
+        名次: r.reason ? "未列入" : i + 1, 經銷商: r.page.name, 組別: r.g, 綜合進步分數: r.reason ? "" : Number(r.score.toFixed(1)),
+        基準期月均篇數: Number(r.B.perMonth.toFixed(1)), 評比期月均篇數: Number(r.E.perMonth.toFixed(1)), 月均篇數增加: Number(r.d.n.toFixed(1)),
+        基準期篇均互動: r.B.avg == null ? "" : Number(r.B.avg.toFixed(1)), 評比期篇均互動: r.E.avg == null ? "" : Number(r.E.avg.toFixed(1)), "篇均互動成長%": r.d.avg == null ? "" : Number((r.d.avg * 100).toFixed(1)),
+        "基準期粉絲月成長率%": r.B.fanRate == null ? "" : Number((r.B.fanRate * 100).toFixed(2)), "評比期粉絲月成長率%": r.E.fanRate == null ? "" : Number((r.E.fanRate * 100).toFixed(2)),
+        "基準期自製%": r.B.ownPct == null ? "" : Math.round(r.B.ownPct), "評比期自製%": r.E.ownPct == null ? "" : Math.round(r.E.ownPct),
+        基準期平均組內名次: r.B.rank == null ? "" : Number(r.B.rank.toFixed(1)), 評比期平均組內名次: r.E.rank == null ? "" : Number(r.E.rank.toFixed(1)),
+        備註: r.reason || "",
+      });
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet([...data.ranked.map(toRow), ...data.out.map((r) => toRow(r, 0))]), "進步排行");
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet([
+        { 項目: "基準期", 設定: `${bS} ～ ${bE}` }, { 項目: "評比期", 設定: `${eS} ～ ${eE}` },
+        { 項目: "範圍", 設定: scope ? `${scope} 組（依評比期最後一個月分組）` : "全體" }, { 項目: "門檻", 設定: `評比期月均至少 ${minPer} 篇` },
+        ...PROGRESS_METRICS.map((m) => ({ 項目: `權重：${m.label}`, 設定: `${w[m.key]}（${m.hint}）` })),
+        { 項目: "計分方式", 設定: "每項指標在合格名單中依進步幅度排名，換算 0–100 百分位分數，再依權重加權平均" },
+      ]), "計分設定");
+      XLSX.writeFile(wb, `進步排行榜_${bS}至${bE}_vs_${eS}至${eE}${scope ? "_" + scope + "組" : ""}.xlsx`);
+    } catch (e) { console.error(e); alert("匯出失敗，請稍後再試"); }
+  };
+
+  const sel = { ...styles.input, width: "auto", padding: "7px 10px" };
+  const monthSel = (v, set, min, max) => (
+    <select style={sel} value={v} onChange={(e) => set(e.target.value)}>
+      {allMonths.filter((m) => (!min || m >= min) && (!max || m <= max)).map((m) => <option key={m} value={m}>{monthLabel(m)}</option>)}
+    </select>
+  );
+  const totalW = PROGRESS_METRICS.reduce((s, m) => s + (w[m.key] || 0), 0);
+  const shown = showAll ? data.ranked : data.ranked.slice(0, 10);
+  const medal = ["#D9A441", "#A8A9AD", "#B87333"];
+  const th = { ...styles.th, textAlign: "right", whiteSpace: "nowrap" };
+  const td = { ...styles.td, textAlign: "right", fontFamily: "'Space Grotesk', sans-serif", whiteSpace: "nowrap" };
+  const pair = (a, b, d, fmtD) => (
+    <span><span style={{ color: "#A6A096" }}>{a}</span> → <b>{b}</b><br /><span style={{ fontSize: 11.5, color: tone(d) }}>{fmtD}</span></span>
+  );
+
+  return (
+    <div style={styles.viewWrap}>
+      <ExportNameCtx.Provider value={{ prefix: `進步排行榜_${span(baseMonths)}vs${span(evalMonths)}`, caption: `Honda 粉絲團監測站｜進步排行榜｜基準期 ${span(baseMonths)} vs 評比期 ${span(evalMonths)}` }}>
+      <Header title="進步排行榜" subtitle="每家店和自己的過去比較：基準期 vs 評比期">
+        <button style={styles.primaryBtn} onClick={exportExcel}><Icon name="download" size={15} /> 匯出 Excel</button>
+      </Header>
+
+      {/* 設定 */}
+      <div style={styles.card}>
+        <div style={{ display: "flex", gap: 22, flexWrap: "wrap", alignItems: "flex-end" }}>
+          <Field label="基準期（比較的起點）">
+            <div style={{ display: "flex", gap: 6, alignItems: "center" }}>{monthSel(bS, (v) => { setBS(v); if (v > bE) setBE(v); })}<span style={{ color: "#A6A096" }}>～</span>{monthSel(bE, setBE, bS)}</div>
+          </Field>
+          <Field label="評比期（要看進步的期間）">
+            <div style={{ display: "flex", gap: 6, alignItems: "center" }}>{monthSel(eS, (v) => { setES(v); if (v > eE) setEE(v); })}<span style={{ color: "#A6A096" }}>～</span>{monthSel(eE, setEE, eS)}</div>
+          </Field>
+          <Field label="門檻：評比期月均至少">
+            <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+              <input type="number" min={0} step={1} value={minPer} onChange={(e) => setMinPer(Math.max(0, Number(e.target.value) || 0))} style={{ ...styles.input, width: 70, padding: "7px 8px" }} />
+              <span style={{ fontSize: 13, color: "#5C5847" }}>篇</span>
+            </div>
+          </Field>
+        </div>
+        {overlap && <div style={{ marginTop: 10, fontSize: 12.5, color: "#C08081" }}>基準期和評比期有重疊的月份，建議分開設定。</div>}
+
+        <div style={{ borderTop: "1px solid #E6E1D6", margin: "16px 0 12px" }} />
+        <div style={styles.filterLabel}>範圍（組別依評比期最後一個月的分組）</div>
+        <div style={{ display: "flex", gap: 7, flexWrap: "wrap", marginBottom: 14 }}>
+          {[["", "全體一起排"], ["A", "A 組"], ["B", "B 組"], ["C", "C 組"]].map(([k, label]) => (
+            <button key={k} style={{ ...styles.chipBtn, ...(scope === k ? styles.chipBtnActive : {}) }} onClick={() => setScope(k)}>{label}</button>
+          ))}
+        </div>
+        <div style={styles.filterLabel}>權重（可自行調整，0＝不計入；目前合計 {totalW}）</div>
+        <div style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
+          {PROGRESS_METRICS.map((m) => (
+            <label key={m.key} title={m.hint} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, color: "#5C5847" }}>
+              {m.label}
+              <input type="number" min={0} max={100} step={5} value={w[m.key]} onChange={(e) => setW({ ...w, [m.key]: Math.max(0, Number(e.target.value) || 0) })}
+                style={{ ...styles.input, width: 64, padding: "5px 8px" }} />
+            </label>
+          ))}
+          <button style={styles.secondaryBtn} onClick={() => setW({ avg: 40, n: 30, fan: 20, own: 10 })}>恢復預設</button>
+        </div>
+        <div style={{ marginTop: 12, fontSize: 12, color: "#A6A096", lineHeight: 1.7 }}>
+          計分方式：每項指標先算「評比期 − 基準期」的進步幅度，在合格名單中依名次換算成 0–100 分（第一名 100、最後一名 0），再依權重加權平均。用名次換分，基期很低的店不會因為「+300%」而獨大。
+        </div>
+      </div>
+
+      {!data.ranked.length ? (
+        <div style={styles.card}><EmptyState text="沒有符合條件的經銷商，可以調低門檻或調整期間。" /></div>
+      ) : (
+        <>
+          {/* 前三名 */}
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            <SectionTitle icon="crown" title={`進步前三名（${scope ? scope + " 組" : "全體"}｜${span(baseMonths)} → ${span(evalMonths)}）`} />
+            <DownloadImgButton targetRef={podiumRef} name="進步前三名" />
+          </div>
+          <div ref={podiumRef} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(300px, 100%), 1fr))", gap: 14 }}>
+            {data.ranked.slice(0, 3).map((r, i) => (
+              <div key={r.page.id} style={{ ...styles.card, borderTop: `4px solid ${medal[i]}`, display: "flex", flexDirection: "column", gap: 10 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  <span style={{ width: 34, height: 34, borderRadius: 17, background: medal[i], color: "#fff", fontWeight: 700, fontSize: 16, display: "inline-flex", alignItems: "center", justifyContent: "center", fontFamily: "'Space Grotesk', sans-serif" }}>{i + 1}</span>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontSize: 18, fontWeight: 700, color: "#33312C", fontFamily: "'Noto Serif TC', serif" }}>{r.page.name}</div>
+                    <div style={{ fontSize: 12, color: "#A6A096" }}>{r.g ? `${r.g} 組・` : ""}綜合進步分數 <b style={{ color: "#3A3A38", fontFamily: "'Space Grotesk', sans-serif" }}>{r.score.toFixed(1)}</b></div>
+                  </div>
+                </div>
+                <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13, color: "#5C5847", lineHeight: 1.75 }}>
+                  {why(r).map((t, k) => <li key={k}>{t}</li>)}
+                </ul>
+              </div>
+            ))}
+          </div>
+
+          {/* 完整排行 */}
+          <SectionTitle icon="list" title={`完整排行（${data.ranked.length} 家合格${data.out.length ? `，${data.out.length} 家未列入` : ""}）`} />
+          <div style={{ ...styles.card, padding: 0, overflow: "hidden" }}>
+            <div style={{ overflowX: "auto" }}>
+              <table style={{ ...styles.table, minWidth: 980 }}>
+                <thead>
+                  <tr>
+                    <th style={{ ...styles.th, width: 46 }}>名次</th>
+                    <th style={styles.th}>經銷商</th>
+                    <th style={{ ...styles.th, width: 150 }}>綜合分數</th>
+                    <th style={th}>篇均互動</th>
+                    <th style={th}>月均發文</th>
+                    <th style={th}>粉絲月成長率</th>
+                    <th style={th}>自製比例</th>
+                    <th style={th}>組內名次<br /><span style={{ fontWeight: 400, fontSize: 11 }}>篇均互動・平均</span></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {shown.map((r, i) => (
+                    <tr key={r.page.id} style={styles.tr}>
+                      <td style={{ ...styles.td, fontWeight: 700, fontFamily: "'Space Grotesk', sans-serif", color: i < 3 ? medal[i] : "#7A7568" }}>{i + 1}</td>
+                      <td style={{ ...styles.td, whiteSpace: "nowrap" }}>
+                        {r.g && <span style={{ display: "inline-flex", width: 18, height: 18, marginRight: 6, borderRadius: 5, background: GROUP_BGS[r.g], color: GROUP_COLORS[r.g], fontSize: 10.5, fontWeight: 700, alignItems: "center", justifyContent: "center" }}>{r.g}</span>}
+                        {r.page.name}
+                      </td>
+                      <td style={styles.td}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                          <div style={{ flex: 1, height: 8, borderRadius: 4, background: "#F0EDE6", overflow: "hidden" }}>
+                            <div style={{ width: `${r.score}%`, height: "100%", background: GROUP_COLORS[r.g] || "#8A9A8E" }} />
+                          </div>
+                          <b style={{ fontFamily: "'Space Grotesk', sans-serif", width: 34, textAlign: "right" }}>{r.score.toFixed(0)}</b>
+                        </div>
+                      </td>
+                      <td style={td}>{pair(f1(r.B.avg), f1(r.E.avg), r.d.avg, r.d.avg == null ? "" : sign(r.d.avg * 100, 0, "%"))}</td>
+                      <td style={td}>{pair(f1(r.B.perMonth), f1(r.E.perMonth), r.d.n, sign(r.d.n, 1, " 篇"))}</td>
+                      <td style={td}>{pair(r.B.fanRate == null ? "—" : `${(r.B.fanRate * 100).toFixed(1)}%`, r.E.fanRate == null ? "—" : `${(r.E.fanRate * 100).toFixed(1)}%`, r.d.fan, r.d.fan == null ? "" : sign(r.d.fan, 1, " pt"))}</td>
+                      <td style={td}>{pair(r.B.ownPct == null ? "—" : fmtPct(r.B.ownPct), r.E.ownPct == null ? "—" : fmtPct(r.E.ownPct), r.d.own, r.d.own == null ? "" : sign(r.d.own, 0, " pt"))}</td>
+                      <td style={td}>{pair(f1(r.B.rank), f1(r.E.rank), r.d.rank, r.d.rank == null ? "" : r.d.rank > 0 ? `前進 ${r.d.rank.toFixed(1)} 名` : r.d.rank < 0 ? `後退 ${(-r.d.rank).toFixed(1)} 名` : "持平")}</td>
+                    </tr>
+                  ))}
+                  {showAll && data.out.map((r) => (
+                    <tr key={r.page.id} style={{ ...styles.tr, opacity: 0.55 }}>
+                      <td style={styles.td}>—</td>
+                      <td style={{ ...styles.td, whiteSpace: "nowrap" }}>{r.g ? `${r.g}・` : ""}{r.page.name}</td>
+                      <td style={{ ...styles.td, fontSize: 12, color: "#A6A096" }} colSpan={6}>未列入：{r.reason}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {(data.ranked.length > 10 || data.out.length > 0) && (
+              <button onClick={() => setShowAll((v) => !v)} style={styles.expandBar}>
+                {showAll ? "▲ 收合（只顯示前 10 名）" : `▼ 展開全部（共 ${data.ranked.length} 家合格${data.out.length ? `＋${data.out.length} 家未列入` : ""}）`}
+              </button>
+            )}
+          </div>
+        </>
+      )}
+      </ExportNameCtx.Provider>
     </div>
   );
 }
